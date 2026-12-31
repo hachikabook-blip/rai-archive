@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>RAI ARCHIVE｜伊波ライ 配信管理（非公式）</title>
+<style>
+:root{--bg:#0d0f0c;--card:#181b15;--line:#2e3426;--lime:#b6f000;--yellow:#ffe14a;--text:#f2f5ea;--sub:#9ba38d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif}
+header{padding:16px;border-bottom:3px solid var(--lime);background:linear-gradient(120deg,#000 60%,#2b3a00)}
+h1{margin:0;font-size:22px;color:var(--lime);letter-spacing:.08em}
+header p{margin:2px 0 0;color:var(--sub);font-size:12px}
+main{max-width:1100px;margin:auto;padding:12px}
+input,select,textarea,button{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+button{cursor:pointer}
+button.main{background:var(--lime);color:#111;border-color:var(--lime);font-weight:700}
+button.on{border-color:var(--yellow);color:var(--yellow)}
+:focus-visible{outline:2px solid var(--yellow)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;align-items:center}
+.grow{flex:1;min-width:160px}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px}
+summary{cursor:pointer;color:var(--lime);font-weight:700}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.stat{background:var(--card);border-radius:10px;padding:8px;text-align:center;color:var(--sub);font-size:12px}
+.stat b{display:block;font-size:20px;color:var(--lime)}
+.bar{height:6px;background:var(--line);border-radius:3px;margin:8px 0}
+.bar i{display:block;height:100%;background:var(--lime);border-radius:3px}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+article{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+article.done{border-color:var(--lime)}
+article img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:#000}
+.body{padding:10px}
+.body a{color:var(--text);text-decoration:none;font-weight:600;display:block}
+.body a:hover{color:var(--lime)}
+.meta{color:var(--sub);font-size:12px}
+article textarea{width:100%;min-height:44px}
+article .row input{width:110px}
+#msg{color:var(--yellow);min-height:1.6em}
+</style>
+</head>
+<body>
+<header><h1>⚡ RAI ARCHIVE 💡</h1><p>伊波ライさんの配信管理アプリ（非公式ファンメイド）</p></header>
+<main>
+<details id="setup" open>
+<summary>アーカイブの取り込み・更新</summary>
+<p>YouTube Data API v3 のキー（無料）を入れて「全件取り込む」を押すと、公開中の動画をすべて読み込みます。2回目以降は同じボタンで新着が追加され、メモや視聴状況は残ります。</p>
+<p class="meta">キーの作り方：<a style="color:var(--lime)" href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud</a> でプロジェクトを作成 →「YouTube Data API v3」を有効化 →「認証情報」で APIキーを作成。キーはこのブラウザ内だけに保存されます。</p>
+<div class="row"><input id="key" class="grow" type="password" placeholder="APIキー" aria-label="APIキー"><button id="sync" class="main">全件取り込む</button></div>
+<p>URLで追加：動画・再生リスト・チャンネルのURLを貼れます（複数可、改行区切り）。動画URLはキーなしでも追加できます。</p>
+<div class="row"><textarea id="urls" class="grow" rows="3" placeholder="https://www.youtube.com/watch?v=..." aria-label="URL"></textarea><button id="add" class="main">URLから追加</button></div>
+<div class="row"><button id="exp">バックアップを保存</button><label>復元：<input id="imp" type="file" accept=".json"></label></div>
+</details>
+<div id="msg" role="status"></div>
+<div class="stats" id="stats"></div><div class="bar"><i id="prog" style="width:0"></i></div>
+<div class="row">
+<input id="q" class="grow" type="search" placeholder="タイトル・メモを検索" aria-label="検索">
+<select id="pl" aria-label="再生リスト" style="max-width:100%"></select>
+<select id="type" aria-label="種類"><option value="">全種類</option><option>配信アーカイブ</option><option>動画</option><option>ショート</option><option>配信予定・配信中</option></select>
+<select id="cat" aria-label="ジャンル"><option value="">全ジャンル</option><option>歌枠・音楽</option><option>雑談</option><option>ゲーム・その他</option></select>
+<select id="year" aria-label="年"></select>
+<select id="state" aria-label="視聴状況"><option value="">全状況</option><option>未視聴</option><option>視聴中</option><option>視聴済</option><option value="fav">お気に入り</option></select>
+<select id="sort" aria-label="並び順"><option value="new">新しい順</option><option value="old">古い順</option></select>
+<button id="random">ランダム</button>
+</div>
+<div id="list"></div>
+<div class="row" style="justify-content:center"><button id="more">もっと見る</button></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{$('msg').textContent='保存できませんでした。バックアップを保存してください。'}};
+let lists=load('rai_lists',[]),videos=load('rai_videos',[]),marks=load('rai_marks',{}),limit=60,picked=null;
+$('key').value=load('rai_key','');
+if(videos.length)$('setup').open=false;
+
+const secs=d=>{const m=/P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d||'')||[];return (+m[1]||0)*86400+(+m[2]||0)*3600+(+m[3]||0)*60+(+m[4]||0)};
+const hms=s=>[s/3600|0,(s/60|0)%60,s%60].map((n,i)=>i?String(n).padStart(2,'0'):n).join(':');
+const day=iso=>!iso?'日付不明':new Date(iso).toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'});
+const category=t=>/歌枠|歌ってみた|弾き語り|歌う|cover|MV|Official/i.test(t)?'歌枠・音楽':/雑談|マシュマロ|おはよう|晩酌/.test(t)?'雑談':'ゲーム・その他';
+
+async function api(path,params){
+  const r=await fetch('https://www.googleapis.com/youtube/v3/'+path+'?'+new URLSearchParams({...params,key:$('key').value.trim()}));
+  const j=await r.json();
+  if(!r.ok)throw new Error(j.error?.message||r.status);
+  return j;
+}
+const info=v=>{
+  const live=v.liveStreamingDetails,length=secs(v.contentDetails.duration);
+  return{id:v.id,title:v.snippet.title,length,
+    date:live?.actualStartTime||live?.scheduledStartTime||v.snippet.publishedAt,
+    type:v.snippet.liveBroadcastContent!=='none'?'配信予定・配信中':live?'配信アーカイブ':length<=180?'ショート':'動画'};
+};
+async function details(ids){
+  const out=[];
+  for(let i=0;i<ids.length;i+=50){
+    const d=await api('videos',{part:'snippet,contentDetails,liveStreamingDetails',id:ids.slice(i,i+50).join(',')});
+    out.push(...d.items.map(info));
+    $('msg').textContent=`取り込み中… ${out.length}件`;
+  }
+  return out;
+}
+async function playlistIds(playlistId){
+  const ids=[];let pageToken='';
+  do{
+    const p=await api('playlistItems',{part:'contentDetails',playlistId,maxResults:50,pageToken});
+    ids.push(...p.items.map(i=>i.contentDetails.videoId));
+    pageToken=p.nextPageToken||'';
+    $('msg').textContent=`一覧を確認中… ${ids.length}件`;
+  }while(pageToken);
+  return ids;
+}
+async function uploads(filter){
+  const ch=await api('channels',{part:'contentDetails',...filter});
+  if(!ch.items?.length)throw new Error('チャンネルが見つかりません');
+  return playlistIds(ch.items[0].contentDetails.relatedPlaylists.uploads);
+}
+function merge(items){
+  const all=new Map(videos.map(v=>[v.id,v]));
+  for(const v of items)all.set(v.id,v);
+  const added=all.size-videos.length;
+  videos=[...all.values()];save('rai_videos',videos);years();picked=null;render();
+  return added;
+}
+function parse(text){
+  let u;try{u=new URL(/^https?:/.test(text)?text:'https://'+text)}catch{return null}
+  const host=u.hostname.replace(/^(www|m|music)\./,''),p=u.pathname.split('/').filter(Boolean);
+  const video=id=>/^[\w-]{11}$/.test(id||'')?{video:id}:null;
+  if(host==='youtu.be')return video(p[0]);
+  if(host!=='youtube.com')return null;
+  if(u.searchParams.get('v'))return video(u.searchParams.get('v'));
+  if(['live','shorts','embed'].includes(p[0]))return video(p[1]);
+  if(u.searchParams.get('list'))return{list:u.searchParams.get('list')};
+  if(p[0]?.startsWith('@'))return{channel:{forHandle:decodeURIComponent(p[0])}};
+  if(p[0]==='channel'&&p[1])return{channel:{id:p[1]}};
+  return null;
+}
+async function run(button,job){
+  button.disabled=true;
+  try{if($('key').value.trim())save('rai_key',$('key').value.trim());await job()}
+  catch(e){$('msg').textContent='取り込みに失敗しました：'+e.message}
+  button.disabled=false;
+}
+$('sync').onclick=()=>{
+  if(!$('key').value.trim()){$('msg').textContent='APIキーを入力してください。';return}
+  run($('sync'),async()=>{
+    const items=await details(await uploads({forHandle:'@InamiRai'}));
+    const added=merge(items);
+    const done=`${items.length}件を取り込みました（新規${added}件）。`;
+    try{await syncLists();$('msg').textContent=done+`再生リストは${lists.length}件です。`;render()}
+    catch(e){$('msg').textContent=done+'再生リストの取り込みに失敗しました：'+e.message}
+  });
+};
+$('add').onclick=()=>run($('add'),async()=>{
+  const lines=$('urls').value.split(/\s+/).filter(Boolean);
+  if(!lines.length)throw new Error('URLを貼ってください');
+  const key=$('key').value.trim(),ids=[],bad=[];
+  for(const line of lines){
+    const t=parse(line);
+    if(t?.video)ids.push(t.video);
+    else if(t&&key)ids.push(...await(t.list?playlistIds(t.list):uploads(t.channel)));
+    else bad.push(line);
+  }
+  const unique=[...new Set(ids)];
+  let items;
+  if(key)items=await details(unique);
+  else{
+    items=[];
+    for(const id of unique){
+      if(videos.some(v=>v.id===id))continue;
+      let title='';
+      try{title=(await(await fetch('https://noembed.com/embed?url='+encodeURIComponent('https://www.youtube.com/watch?v='+id))).json()).title||''}catch{}
+      items.push({id,title:title||'タイトル未取得（'+id+'）',length:0,date:'',type:'動画'});
+    }
+  }
+  const added=merge(items);
+  $('urls').value=bad.join('\n');
+  $('msg').textContent=`${added}件を追加しました。`+(bad.length?`読み込めなかったURLが${bad.length}件あります（再生リスト・チャンネルはAPIキーが必要です）。`:'');
+});
+
+function playlistMenu(){
+  const cur=$('pl').value;
+  $('pl').replaceChildren(new Option(lists.length?'全再生リスト':'再生リスト（未取得）',''),...lists.map(l=>new Option(`${l.title}（${l.ids.length}）`,l.id)));
+  $('pl').value=lists.some(l=>l.id===cur)?cur:'';
+}
+async function syncLists(){
+  const ch=await api('channels',{part:'id',forHandle:'@InamiRai'});
+  const found=[];let pageToken='';
+  do{
+    const p=await api('playlists',{part:'snippet',channelId:ch.items[0].id,maxResults:50,pageToken});
+    found.push(...p.items);pageToken=p.nextPageToken||'';
+  }while(pageToken);
+  const out=[];
+  for(const l of found){
+    out.push({id:l.id,title:l.snippet.title,ids:await playlistIds(l.id)});
+    $('msg').textContent=`再生リストを取り込み中… ${out.length}/${found.length}`;
+  }
+  lists=out;save('rai_lists',lists);playlistMenu();
+}
+function years(){
+  const cur=$('year').value;
+  $('year').replaceChildren(new Option('全年',''),...[...new Set(videos.filter(v=>v.date).map(v=>day(v.date).slice(0,4)))].sort().reverse().map(y=>new Option(y+'年',y)));
+  $('year').value=cur;
+}
+const mark=id=>marks[id]||{};
+function setMark(id,patch){marks[id]={...mark(id),...patch};save('rai_marks',marks)}
+
+function filtered(){
+  const inList=$('pl').value?new Set(lists.find(l=>l.id===$('pl').value)?.ids):null,q=$('q').value.toLowerCase(),t=$('type').value,c=$('cat').value,y=$('year').value,s=$('state').value;
+  return videos.filter(v=>{const m=mark(v.id);return(!inList||inList.has(v.id))&&(!q||(v.title+' '+(m.memo||'')).toLowerCase().includes(q))&&(!t||v.type===t)&&(!c||category(v.title)===c)&&(!y||day(v.date).startsWith(y))&&(!s||(s==='fav'?m.fav:(m.state||'未視聴')===s))})
+    .sort((a,b)=>($('sort').value==='new'?-1:1)*(new Date(a.date||0)-new Date(b.date||0)));
+}
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+function card(v){
+  const m=mark(v.id),resume=m.at?m.at.split(':').reduce((a,n)=>a*60+(+n||0),0):0;
+  const href=`https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}${resume?'&t='+resume+'s':''}`;
+  const link=el('a',{href,target:'_blank',rel:'noopener',textContent:v.title});
+  const state=el('select',{ariaLabel:'視聴状況'},...['未視聴','視聴中','視聴済'].map(x=>new Option(x)));
+  state.value=m.state||'未視聴';
+  state.onchange=()=>{setMark(v.id,{state:state.value});render()};
+  const fav=el('button',{textContent:m.fav?'★':'☆',ariaLabel:'お気に入り',className:m.fav?'on':''});
+  fav.onclick=()=>{setMark(v.id,{fav:!mark(v.id).fav});render()};
+  const at=el('input',{value:m.at||'',placeholder:'続き 1:23:45',ariaLabel:'続きの位置'});
+  at.onchange=()=>{setMark(v.id,{at:at.value.trim()});render()};
+  const memo=el('textarea',{value:m.memo||'',placeholder:'感想・神シーンのメモ',ariaLabel:'メモ'});
+  memo.onchange=()=>setMark(v.id,{memo:memo.value});
+  return el('article',{className:m.state==='視聴済'?'done':''},
+    el('img',{src:`https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg`,alt:'',loading:'lazy'}),
+    el('div',{className:'body'},link,el('div',{className:'meta',textContent:`${day(v.date)}｜${v.type}${v.length?'｜'+hms(v.length):''}`}),el('div',{className:'row'},state,fav,at),memo));
+}
+function render(){
+  const done=videos.filter(v=>mark(v.id).state==='視聴済').length;
+  $('stats').replaceChildren(...[['全件',videos.length],['視聴済',done],['お気に入り',videos.filter(v=>mark(v.id).fav).length],['総時間(h)',Math.round(videos.reduce((a,v)=>a+v.length,0)/3600)]].map(([l,n])=>el('div',{className:'stat'},el('b',{textContent:n}),l)));
+  $('prog').style.width=(videos.length?done/videos.length*100:0)+'%';
+  const list=picked?[picked]:filtered();
+  $('list').replaceChildren(...list.slice(0,limit).map(card));
+  if(!list.length)$('list').append(el('p',{textContent:videos.length?'条件に合う動画がありません。':'まだ0件です。上の「アーカイブの取り込み・更新」から読み込んでください。'}));
+  $('more').hidden=list.length<=limit&&!picked;
+  $('more').textContent=picked?'一覧に戻る':'もっと見る';
+}
+['q','pl','type','cat','year','state','sort'].forEach(i=>$(i).oninput=()=>{limit=60;picked=null;render()});
+$('more').onclick=()=>{if(picked)picked=null;else limit+=60;render()};
+$('random').onclick=()=>{const l=filtered();if(l.length){picked=l[Math.random()*l.length|0];render()}};
+$('exp').onclick=()=>{const a=el('a',{href:URL.createObjectURL(new Blob([JSON.stringify({videos,marks,lists})],{type:'application/json'})),download:'rai-archive-backup.json'});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$('imp').onchange=async e=>{
+  try{
+    const j=JSON.parse(await e.target.files[0].text());
+    if(!Array.isArray(j.videos)||typeof j.marks!=='object')throw 0;
+    videos=j.videos;marks=j.marks||{};lists=Array.isArray(j.lists)?j.lists:[];save('rai_lists',lists);playlistMenu();save('rai_videos',videos);save('rai_marks',marks);years();render();$('msg').textContent='復元しました。';
+  }catch{$('msg').textContent='このファイルは読み込めませんでした。'}
+};
+years();playlistMenu();render();
+</script>
+</body>
+</html>
