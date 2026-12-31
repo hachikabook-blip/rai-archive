@@ -54,10 +54,11 @@ article .row input{width:110px}
 </details>
 <div id="msg" role="status"></div>
 <div class="stats" id="stats"></div><div class="bar"><i id="prog" style="width:0"></i></div>
+<div class="row" id="tabs"></div>
 <div class="row">
 <input id="q" class="grow" type="search" placeholder="タイトル・メモを検索" aria-label="検索">
 <select id="pl" aria-label="再生リスト" style="max-width:100%"></select>
-<select id="type" aria-label="種類"><option value="">全種類</option><option>配信アーカイブ</option><option>動画</option><option>ショート</option><option>配信予定・配信中</option></select>
+<select id="type" aria-label="種類"><option value="">全種類</option><option>配信アーカイブ</option><option>歌ってみた</option><option>動画</option><option>ショート</option><option>配信予定・配信中</option></select>
 <select id="cat" aria-label="ジャンル"><option value="">全ジャンル</option><option>歌枠・音楽</option><option>雑談</option><option>ゲーム・その他</option></select>
 <select id="year" aria-label="年"></select>
 <select id="state" aria-label="視聴状況"><option value="">全状況</option><option>未視聴</option><option>視聴中</option><option>視聴済</option><option value="fav">お気に入り</option></select>
@@ -207,9 +208,22 @@ function years(){
 const mark=id=>marks[id]||{};
 function setMark(id,patch){marks[id]={...mark(id),...patch};save('rai_marks',marks)}
 
+function kind(v){
+  if(v.type==='配信予定・配信中'||v.type==='ショート')return v.type;
+  if(v.length<900&&/歌ってみた|cover|\bMV\b|music ?video|オリジナル(曲|楽曲|MV)/i.test(v.title))return'歌ってみた';
+  if(v.type==='配信アーカイブ'&&v.length>0&&v.length<=600)return'動画';
+  return v.type;
+}
+function tabs(){
+  $('tabs').replaceChildren(...[['すべて',''],['配信アーカイブ','配信アーカイブ'],['歌ってみた','歌ってみた'],['動画','動画'],['ショート','ショート']].map(([label,value])=>{
+    const b=el('button',{textContent:label,className:$('type').value===value?'main':''});
+    b.onclick=()=>{$('type').value=value;limit=60;picked=null;render()};
+    return b;
+  }));
+}
 function filtered(){
   const inList=$('pl').value?new Set(lists.find(l=>l.id===$('pl').value)?.ids):null,q=$('q').value.toLowerCase(),t=$('type').value,c=$('cat').value,y=$('year').value,s=$('state').value;
-  return videos.filter(v=>{const m=mark(v.id);return(!inList||inList.has(v.id))&&(!q||(v.title+' '+(m.memo||'')).toLowerCase().includes(q))&&(!t||v.type===t)&&(!c||category(v.title)===c)&&(!y||day(v.date).startsWith(y))&&(!s||(s==='fav'?m.fav:(m.state||'未視聴')===s))})
+  return videos.filter(v=>{const m=mark(v.id);return(!inList||inList.has(v.id))&&(!q||(v.title+' '+(m.memo||'')).toLowerCase().includes(q))&&(!t||kind(v)===t)&&(!c||category(v.title)===c)&&(!y||day(v.date).startsWith(y))&&(!s||(s==='fav'?m.fav:(m.state||'未視聴')===s))})
     .sort((a,b)=>($('sort').value==='new'?-1:1)*(new Date(a.date||0)-new Date(b.date||0)));
 }
 function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
@@ -228,9 +242,10 @@ function card(v){
   memo.onchange=()=>setMark(v.id,{memo:memo.value});
   return el('article',{className:m.state==='視聴済'?'done':''},
     el('img',{src:`https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg`,alt:'',loading:'lazy'}),
-    el('div',{className:'body'},link,el('div',{className:'meta',textContent:`${day(v.date)}｜${v.type}${v.length?'｜'+hms(v.length):''}`}),el('div',{className:'row'},state,fav,at),memo));
+    el('div',{className:'body'},link,el('div',{className:'meta',textContent:`${day(v.date)}｜${kind(v)}${v.length?'｜'+hms(v.length):''}`}),el('div',{className:'row'},state,fav,at),memo));
 }
 function render(){
+  tabs();
   const done=videos.filter(v=>mark(v.id).state==='視聴済').length;
   $('stats').replaceChildren(...[['全件',videos.length],['視聴済',done],['お気に入り',videos.filter(v=>mark(v.id).fav).length],['総時間(h)',Math.round(videos.reduce((a,v)=>a+v.length,0)/3600)]].map(([l,n])=>el('div',{className:'stat'},el('b',{textContent:n}),l)));
   $('prog').style.width=(videos.length?done/videos.length*100:0)+'%';
