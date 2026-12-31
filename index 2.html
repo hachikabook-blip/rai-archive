@@ -38,6 +38,9 @@ article img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;backgrou
 article textarea{width:100%;min-height:44px}
 article .row input{width:110px}
 #msg{color:var(--yellow);min-height:1.6em}
+#bulk{position:sticky;top:0;z-index:2;background:var(--bg);padding:8px 0}
+label.pick{display:flex;gap:10px;align-items:center;padding:10px;color:var(--lime);font-weight:700}
+label.pick input{width:24px;height:24px;accent-color:var(--lime)}
 </style>
 </head>
 <body>
@@ -65,6 +68,8 @@ article .row input{width:110px}
 <select id="sort" aria-label="並び順"><option value="new">新しい順</option><option value="old">古い順</option></select>
 <button id="random">ランダム</button>
 </div>
+<div class="row"><button id="selmode">まとめて選択</button></div>
+<div class="row" id="bulk" hidden><b id="count"></b><button id="all">絞り込み結果を全選択</button><button id="none">選択解除</button><button id="bdone" class="main">視聴済にする</button><button id="bundo">未視聴に戻す</button></div>
 <div id="list"></div>
 <div class="row" style="justify-content:center"><button id="more">もっと見る</button></div>
 </main>
@@ -227,6 +232,12 @@ function filtered(){
     .sort((a,b)=>($('sort').value==='new'?-1:1)*(new Date(a.date||0)-new Date(b.date||0)));
 }
 function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+let selecting=false;const chosen=new Set();
+function bulkBar(){
+  $('bulk').hidden=!selecting;$('selmode').textContent=selecting?'選択を終える':'まとめて選択';
+  $('count').textContent=chosen.size+'件選択中';
+  $('bdone').disabled=$('bundo').disabled=!chosen.size;
+}
 function card(v){
   const m=mark(v.id),resume=m.at?m.at.split(':').reduce((a,n)=>a*60+(+n||0),0):0;
   const href=`https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}${resume?'&t='+resume+'s':''}`;
@@ -240,12 +251,18 @@ function card(v){
   at.onchange=()=>{setMark(v.id,{at:at.value.trim()});render()};
   const memo=el('textarea',{value:m.memo||'',placeholder:'感想・神シーンのメモ',ariaLabel:'メモ'});
   memo.onchange=()=>setMark(v.id,{memo:memo.value});
-  return el('article',{className:m.state==='視聴済'?'done':''},
+  const node=el('article',{className:m.state==='視聴済'?'done':''},
     el('img',{src:`https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg`,alt:'',loading:'lazy'}),
     el('div',{className:'body'},link,el('div',{className:'meta',textContent:`${day(v.date)}｜${kind(v)}${v.length?'｜'+hms(v.length):''}`}),el('div',{className:'row'},state,fav,at),memo));
+  if(selecting){
+    const box=el('input',{type:'checkbox',checked:chosen.has(v.id)});
+    box.onchange=()=>{box.checked?chosen.add(v.id):chosen.delete(v.id);bulkBar()};
+    node.prepend(el('label',{className:'pick'},box,'選択'));
+  }
+  return node;
 }
 function render(){
-  tabs();
+  tabs();bulkBar();
   const done=videos.filter(v=>mark(v.id).state==='視聴済').length;
   $('stats').replaceChildren(...[['全件',videos.length],['視聴済',done],['お気に入り',videos.filter(v=>mark(v.id).fav).length],['総時間(h)',Math.round(videos.reduce((a,v)=>a+v.length,0)/3600)]].map(([l,n])=>el('div',{className:'stat'},el('b',{textContent:n}),l)));
   $('prog').style.width=(videos.length?done/videos.length*100:0)+'%';
@@ -255,6 +272,15 @@ function render(){
   $('more').hidden=list.length<=limit&&!picked;
   $('more').textContent=picked?'一覧に戻る':'もっと見る';
 }
+$('selmode').onclick=()=>{selecting=!selecting;chosen.clear();render()};
+$('all').onclick=()=>{(picked?[picked]:filtered()).forEach(v=>chosen.add(v.id));render()};
+$('none').onclick=()=>{chosen.clear();render()};
+function bulk(state){
+  if(chosen.size>20&&!confirm(`${chosen.size}件を「${state}」にします。よろしいですか？`))return;
+  chosen.forEach(id=>marks[id]={...mark(id),state});save('rai_marks',marks);
+  $('msg').textContent=`${chosen.size}件を「${state}」にしました。`;chosen.clear();render();
+}
+$('bdone').onclick=()=>bulk('視聴済');$('bundo').onclick=()=>bulk('未視聴');
 ['q','pl','type','cat','year','state','sort'].forEach(i=>$(i).oninput=()=>{limit=60;picked=null;render()});
 $('more').onclick=()=>{if(picked)picked=null;else limit+=60;render()};
 $('random').onclick=()=>{const l=filtered();if(l.length){picked=l[Math.random()*l.length|0];render()}};
